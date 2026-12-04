@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon-192.png" type="image/png" />
-  <title>US500</title>
+  <title>SPX500</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -22,7 +22,6 @@
       height: 100%;
     }
 
-    /* Кнопка вызова настроек в левом верхнем углу */
     #settings-btn {
       position: fixed;
       top: 8px;
@@ -40,14 +39,13 @@
       backdrop-filter: blur(4px);
     }
 
-    /* Компактное окно настроек под высоту Split-Screen */
     #settings-panel {
       display: none;
       position: fixed;
       top: 38px;
       left: 8px;
       z-index: 30;
-      width: 280px;
+      width: 270px;
       max-height: calc(100vh - 50px);
       overflow-y: auto;
       padding: 12px;
@@ -87,28 +85,7 @@
       color: #ffffff;
       font-weight: 600;
     }
-    .color-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-top: 6px;
-    }
-    .color-item {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 11px;
-    }
-    input[type="color"] {
-      width: 26px;
-      height: 22px;
-      border: none;
-      border-radius: 4px;
-      background: transparent;
-      cursor: pointer;
-    }
 
-    /* Часы Таллина в правом нижнем углу */
     #clock {
       position: fixed;
       right: 68px;
@@ -128,13 +105,13 @@
   </style>
 </head>
 <body>
-  <button id="settings-btn" type="button">US500 ⚙</button>
+  <button id="settings-btn" type="button">SPX500 ⚙</button>
 
   <div id="settings-panel">
     <div class="group">
       <span class="label">Инструмент</span>
       <div class="row" id="symbol-pills">
-        <button class="pill" data-symbol="CAPITALCOM:US500" data-short="US500">US500 (Capital)</button>
+        <button class="pill" data-symbol="CAPITALCOM:SPX500" data-short="SPX500">SPX500 (Capital)</button>
         <button class="pill" data-symbol="OANDA:SPX500USD" data-short="SPX500">SPX500 (OANDA)</button>
         <button class="pill" data-symbol="AMEX:SPY" data-short="SPY">SPY</button>
         <button class="pill" data-symbol="NASDAQ:QQQ" data-short="QQQ">QQQ</button>
@@ -160,24 +137,6 @@
         <button class="pill" data-style="9">Пустые свечи</button>
       </div>
     </div>
-
-    <div class="group">
-      <span class="label">Цвета баров / свечей</span>
-      <div class="row" id="preset-pills">
-        <button class="pill" data-up="#26a69a" data-down="#e0e3eb">Зелёный / Белый</button>
-        <button class="pill" data-up="#26a69a" data-down="#ef5350">Зелёный / Красный</button>
-      </div>
-      <div class="color-row">
-        <label class="color-item">
-          <input type="color" id="up-color" />
-          <span>Рост</span>
-        </label>
-        <label class="color-item">
-          <input type="color" id="down-color" />
-          <span>Падение</span>
-        </label>
-      </div>
-    </div>
   </div>
 
   <div id="clock"></div>
@@ -188,14 +147,12 @@
       navigator.serviceWorker.register('./sw.js');
     }
 
-    const STORAGE_KEY = 'us500_chart_cfg_v1';
+    const STORAGE_KEY = 'spx500_chart_cfg_v2';
     const defaultCfg = {
-      symbol: 'CAPITALCOM:US500',
-      shortName: 'US500',
+      symbol: 'CAPITALCOM:SPX500',
+      shortName: 'SPX500',
       interval: '1',
-      style: '0',
-      upColor: '#26a69a',
-      downColor: '#e0e3eb'
+      style: '0'
     };
 
     let cfg = { ...defaultCfg, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') };
@@ -203,8 +160,6 @@
     const btn = document.getElementById('settings-btn');
     const panel = document.getElementById('settings-panel');
     const container = document.getElementById('tv-container');
-    const upInput = document.getElementById('up-color');
-    const downInput = document.getElementById('down-color');
 
     function saveAndRender() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
@@ -223,15 +178,6 @@
       document.querySelectorAll('#style-pills .pill').forEach(el => {
         el.classList.toggle('active', el.dataset.style === cfg.style);
       });
-      document.querySelectorAll('#preset-pills .pill').forEach(el => {
-        el.classList.toggle(
-          'active',
-          el.dataset.up.toLowerCase() === cfg.upColor.toLowerCase() &&
-          el.dataset.down.toLowerCase() === cfg.downColor.toLowerCase()
-        );
-      });
-      upInput.value = cfg.upColor;
-      downInput.value = cfg.downColor;
     }
 
     function renderChart() {
@@ -258,23 +204,7 @@
         allow_symbol_change: false,
         save_image: false,
         calendar: false,
-        support_host: 'https://www.tradingview.com',
-        overrides: {
-          'mainSeriesProperties.style': Number(cfg.style),
-          'mainSeriesProperties.barStyle.upColor': cfg.upColor,
-          'mainSeriesProperties.barStyle.downColor': cfg.downColor,
-          'mainSeriesProperties.barStyle.barColorsOnPrevClose': false,
-          'mainSeriesProperties.candleStyle.upColor': cfg.upColor,
-          'mainSeriesProperties.candleStyle.downColor': cfg.downColor,
-          'mainSeriesProperties.candleStyle.borderUpColor': cfg.upColor,
-          'mainSeriesProperties.candleStyle.borderDownColor': cfg.downColor,
-          'mainSeriesProperties.candleStyle.wickUpColor': cfg.upColor,
-          'mainSeriesProperties.candleStyle.wickDownColor': cfg.downColor,
-          'mainSeriesProperties.hollowCandleStyle.upColor': cfg.upColor,
-          'mainSeriesProperties.hollowCandleStyle.downColor': cfg.downColor,
-          'mainSeriesProperties.hollowCandleStyle.borderUpColor': cfg.upColor,
-          'mainSeriesProperties.hollowCandleStyle.borderDownColor': cfg.downColor
-        }
+        support_host: 'https://www.tradingview.com'
       });
       container.appendChild(script);
     }
@@ -309,24 +239,6 @@
         cfg.style = el.dataset.style;
         saveAndRender();
       });
-    });
-
-    document.querySelectorAll('#preset-pills .pill').forEach(el => {
-      el.addEventListener('click', () => {
-        cfg.upColor = el.dataset.up;
-        cfg.downColor = el.dataset.down;
-        saveAndRender();
-      });
-    });
-
-    upInput.addEventListener('change', () => {
-      cfg.upColor = upInput.value;
-      saveAndRender();
-    });
-
-    downInput.addEventListener('change', () => {
-      cfg.downColor = downInput.value;
-      saveAndRender();
     });
 
     const clockEl = document.getElementById('clock');
