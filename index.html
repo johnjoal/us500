@@ -23,7 +23,6 @@
       height: 100%;
     }
 
-    /* Компактная плашка в левом верхнем углу */
     #top-bar {
       position: fixed;
       top: 8px;
@@ -40,7 +39,7 @@
       padding: 4px 8px;
       border-radius: 6px;
       border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(0, 0, 0, 0.68);
+      background: rgba(0, 0, 0, 0.72);
       color: rgba(224, 227, 235, 0.92);
       font-size: 11px;
       font-weight: 600;
@@ -59,7 +58,6 @@
     #status-dot.warn { background: #ff9800; }
     #status-dot.err  { background: #ef5350; }
 
-    /* Таймер закрытия свечи + время Таллина в правом нижнем углу */
     #time-hud {
       position: fixed;
       right: 64px;
@@ -85,7 +83,6 @@
       color: rgba(209, 212, 220, 0.85);
     }
 
-    /* Всплывающая подсказка при постановке уровня */
     #toast {
       position: fixed;
       top: 40px;
@@ -104,14 +101,13 @@
     }
     #toast.show { opacity: 1; }
 
-    /* Панель настроек под высоту Split-Screen */
     #settings-panel {
       display: none;
       position: fixed;
       top: 38px;
       left: 8px;
       z-index: 30;
-      width: 290px;
+      width: 295px;
       max-height: calc(100vh - 48px);
       overflow-y: auto;
       padding: 12px;
@@ -203,9 +199,9 @@
   <div id="top-bar">
     <button id="settings-btn" class="hud-btn" type="button">
       <span id="status-dot"></span>
-      <span id="btn-title">SPY • 1m ⚙</span>
+      <span id="btn-title">SPY • 5m • ETH ⚙</span>
     </button>
-    <button id="quick-tf-btn" class="hud-btn" type="button">5m</button>
+    <button id="quick-tf-btn" class="hud-btn" type="button">1m</button>
   </div>
 
   <div id="toast"></div>
@@ -218,7 +214,7 @@
 
   <div id="settings-panel">
     <div class="group">
-      <span class="label">Инструмент (Alpaca IEX)</span>
+      <span class="label">Инструмент</span>
       <div class="row" id="symbol-pills">
         <button class="pill" data-symbol="SPY">SPY</button>
         <button class="pill" data-symbol="QQQ">QQQ</button>
@@ -233,6 +229,14 @@
         <button class="pill" data-tf="15Min" data-sec="900" data-short="15m">15m</button>
         <button class="pill" data-tf="1Hour" data-sec="3600" data-short="1h">1h</button>
         <button class="pill" data-tf="1Day" data-sec="86400" data-short="1D">1D</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <span class="label">Торговая сессия</span>
+      <div class="row" id="session-pills">
+        <button class="pill" data-eth="true">Extended (ETH)</button>
+        <button class="pill" data-eth="false">Regular (RTH)</button>
       </div>
     </div>
 
@@ -273,21 +277,24 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
-    const CFG_KEY = 'lwc_alpaca_cfg_v1';
+    const CFG_KEY = 'lwc_alpaca_cfg_v2';
     const LEVELS_KEY = 'lwc_alpaca_levels_v1';
 
     const defaultCfg = {
       symbol: 'SPY',
-      tf: '1Min',
-      tfSec: 60,
-      tfShort: '1m',
-      chartType: 'bar', // 'bar' | 'candle'
+      tf: '5Min',
+      tfSec: 300,
+      tfShort: '5m',
+      extendedHours: true,
+      chartType: 'bar',
       magnet: true,
       keyId: '',
       secretKey: ''
     };
 
-    let cfg = { ...defaultCfg, ...JSON.parse(localStorage.getItem(CFG_KEY) || '{}') };
+    // Перенос ключей из прошлой версии при наличии
+    const oldCfg = JSON.parse(localStorage.getItem('lwc_alpaca_cfg_v1') || '{}');
+    let cfg = { ...defaultCfg, ...oldCfg, ...JSON.parse(localStorage.getItem(CFG_KEY) || '{}') };
     let levelsMap = JSON.parse(localStorage.getItem(LEVELS_KEY) || '{"SPY":[],"QQQ":[]}');
     if (!levelsMap.SPY) levelsMap.SPY = [];
     if (!levelsMap.QQQ) levelsMap.QQQ = [];
@@ -296,8 +303,8 @@
     let priceLineObjects = [];
     let ws = null;
     let reconnectTimer = null;
+    let pollTimer = null;
 
-    // Форматирование времени под Таллин (Europe/Tallinn)
     const tallinnTickFmt = new Intl.DateTimeFormat('et-EE', {
       timeZone: 'Europe/Tallinn',
       hour: '2-digit',
@@ -317,8 +324,23 @@
       minute: '2-digit',
       hour12: false
     });
+    const nyTimeFmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
 
-    // Инициализация Lightweight Charts
+    // Проверка попадания бара в основную сессию NYSE (09:30 - 16:00 ET)
+    function isRegularHours(unixSec) {
+      if (cfg.tf === '1Day') return true;
+      const parts = nyTimeFmt.formatToParts(new Date(unixSec * 1000));
+      const h = Number(parts.find(p => p.type === 'hour').value);
+      const m = Number(parts.find(p => p.type === 'minute').value);
+      const mins = h * 60 + m;
+      return mins >= 570 && mins < 960;
+    }
+
     const chartEl = document.getElementById('chart');
     const chart = LightweightCharts.createChart(chartEl, {
       layout: {
@@ -387,7 +409,6 @@
       renderLevels();
     }
 
-    // Ресайз под Split-Screen Samsung
     const resizeObserver = new ResizeObserver(entries => {
       for (const entry of entries) {
         chart.applyOptions({
@@ -398,7 +419,6 @@
     });
     resizeObserver.observe(chartEl);
 
-    // Управление уровнями
     function saveLevels() {
       localStorage.setItem(LEVELS_KEY, JSON.stringify(levelsMap));
     }
@@ -452,22 +472,15 @@
       }
     }
 
-    // Магнит к ближайшему экстремуму (High / Low)
     function snapToMagnet(rawPrice, time) {
       if (!cfg.magnet || !barsData.length) return rawPrice;
-      let targetBar = null;
-      if (time) {
-        targetBar = barsData.find(b => b.time === time);
-      }
-      if (!targetBar) {
-        targetBar = barsData[barsData.length - 1];
-      }
-      const distHigh = Math.abs(targetBar.high - rawPrice);
-      const distLow = Math.abs(targetBar.low - rawPrice);
-      return distHigh < distLow ? targetBar.high : targetBar.low;
+      let targetBar = time ? barsData.find(b => b.time === time) : null;
+      if (!targetBar) targetBar = barsData[barsData.length - 1];
+      return Math.abs(targetBar.high - rawPrice) < Math.abs(targetBar.low - rawPrice)
+        ? targetBar.high
+        : targetBar.low;
     }
 
-    // Долгое нажатие (Long Press) по графику для постановки уровня
     let pressTimer = null;
     let startPos = null;
     let lastCrosshair = { price: null, time: null };
@@ -489,11 +502,9 @@
       pressTimer = setTimeout(() => {
         if (!series) return;
         const rect = chartEl.getBoundingClientRect();
-        const y = touch.clientY - rect.top;
-        const rawPrice = series.coordinateToPrice(y);
+        const rawPrice = series.coordinateToPrice(touch.clientY - rect.top);
         if (rawPrice !== null) {
-          const finalPrice = snapToMagnet(rawPrice, lastCrosshair.time);
-          addLevel(finalPrice);
+          addLevel(snapToMagnet(rawPrice, lastCrosshair.time));
           if (navigator.vibrate) navigator.vibrate(25);
         }
       }, 450);
@@ -501,9 +512,7 @@
 
     chartEl.addEventListener('touchmove', (e) => {
       if (!startPos || e.touches.length !== 1) return;
-      const dx = Math.abs(e.touches[0].clientX - startPos.x);
-      const dy = Math.abs(e.touches[0].clientY - startPos.y);
-      if (dx > 8 || dy > 8) {
+      if (Math.abs(e.touches[0].clientX - startPos.x) > 8 || Math.abs(e.touches[0].clientY - startPos.y) > 8) {
         clearTimeout(pressTimer);
       }
     }, { passive: true });
@@ -517,22 +526,43 @@
       setTimeout(() => t.classList.remove('show'), 1800);
     }
 
-    // Статус подключения
     function setStatus(state, msg) {
-      const dot = document.getElementById('status-dot');
-      dot.className = state;
+      document.getElementById('status-dot').className = state;
       if (msg) document.getElementById('conn-msg').textContent = msg;
     }
 
-    // Загрузка истории баров из Alpaca REST API v2 (IEX)
-    async function loadHistory() {
+    // Обновление текущего или нового бара от тика/котировки
+    function applyTick(price, tsSec) {
+      if (!price || isNaN(price)) return;
+      if (!cfg.extendedHours && !isRegularHours(tsSec)) return;
+
+      const bucket = Math.floor(tsSec / cfg.tfSec) * cfg.tfSec;
+      const last = barsData[barsData.length - 1];
+
+      if (last && last.time === bucket) {
+        last.high = Math.max(last.high, price);
+        last.low = Math.min(last.low, price);
+        last.close = price;
+        series.update(last);
+      } else if (!last || bucket > last.time) {
+        const newBar = { time: bucket, open: price, high: price, low: price, close: price };
+        barsData.push(newBar);
+        series.update(newBar);
+      }
+    }
+
+    // Загрузка исторических баров (включая премаркет и постмаркет)
+    async function loadHistory(silent = false) {
       if (!cfg.keyId || !cfg.secretKey) {
         setStatus('warn', 'Откройте меню ⚙ и введите ключи Alpaca.');
         return false;
       }
 
-      setStatus('warn', `Загрузка ${cfg.symbol} (${cfg.tfShort})...`);
-      const url = `https://data.alpaca.markets/v2/stocks/${cfg.symbol}/bars?timeframe=${cfg.tf}&feed=iex&limit=400&sort=desc`;
+      if (!silent) setStatus('warn', `Загрузка ${cfg.symbol} (${cfg.tfShort})...`);
+
+      const daysBack = cfg.tf === '1Day' ? 180 : 5;
+      const startIso = new Date(Date.now() - daysBack * 86400 * 1000).toISOString();
+      const url = `https://data.alpaca.markets/v2/stocks/${cfg.symbol}/bars?timeframe=${cfg.tf}&feed=iex&start=${encodeURIComponent(startIso)}&limit=1000&sort=desc`;
 
       try {
         const res = await fetch(url, {
@@ -543,16 +573,12 @@
         });
 
         if (!res.ok) {
-          const errText = await res.text();
           setStatus('err', `Ошибка Alpaca (${res.status}): проверьте ключи.`);
-          console.error(errText);
           return false;
         }
 
         const data = await res.json();
-        const rawBars = (data.bars || []).reverse();
-
-        barsData = rawBars.map(b => ({
+        let mapped = (data.bars || []).reverse().map(b => ({
           time: Math.floor(new Date(b.t).getTime() / 1000),
           open: b.o,
           high: b.h,
@@ -560,24 +586,32 @@
           close: b.c
         }));
 
-        series.setData(barsData);
-        chart.timeScale().scrollToRealTime();
-        setStatus('live', `Подключено: ${cfg.symbol} (${barsData.length} баров)`);
+        if (!cfg.extendedHours) {
+          mapped = mapped.filter(b => isRegularHours(b.time));
+        }
+
+        if (mapped.length) {
+          barsData = mapped;
+          series.setData(barsData);
+          if (!silent) chart.timeScale().scrollToRealTime();
+          setStatus('live', `${cfg.symbol} (${cfg.extendedHours ? 'ETH' : 'RTH'}): ${barsData.length} баров`);
+        } else {
+          setStatus('warn', `Нет баров за период для ${cfg.symbol}`);
+        }
         return true;
       } catch (e) {
-        setStatus('err', 'Ошибка сети при загрузке баров.');
+        if (!silent) setStatus('err', 'Ошибка сети при загрузке баров.');
         return false;
       }
     }
 
-    // Живой поток котировок через Alpaca WebSocket (IEX)
+    // Подписка на сделки (trades) и стакан (quotes) для движения на премаркете
     function connectWebSocket() {
       if (ws) {
         try { ws.close(); } catch (_) {}
         ws = null;
       }
       clearTimeout(reconnectTimer);
-
       if (!cfg.keyId || !cfg.secretKey) return;
 
       ws = new WebSocket('wss://stream.data.alpaca.markets/v2/iex');
@@ -599,26 +633,18 @@
             ws.send(JSON.stringify({
               action: 'subscribe',
               trades: [cfg.symbol],
-              bars: [cfg.symbol]
+              quotes: [cfg.symbol]
             }));
-            setStatus('live', `Live поток IEX: ${cfg.symbol}`);
+            setStatus('live', `Live IEX (${cfg.extendedHours ? 'ETH' : 'RTH'}): ${cfg.symbol}`);
           } else if (msg.T === 'error') {
             setStatus('err', `WS ошибка: ${msg.msg}`);
           } else if (msg.T === 't' && msg.S === cfg.symbol) {
-            const price = msg.p;
-            const tsSec = Math.floor(new Date(msg.t).getTime() / 1000);
-            const bucket = Math.floor(tsSec / cfg.tfSec) * cfg.tfSec;
-
-            let last = barsData[barsData.length - 1];
-            if (last && last.time === bucket) {
-              last.high = Math.max(last.high, price);
-              last.low = Math.min(last.low, price);
-              last.close = price;
-              series.update(last);
-            } else if (!last || bucket > last.time) {
-              const newBar = { time: bucket, open: price, high: price, low: price, close: price };
-              barsData.push(newBar);
-              series.update(newBar);
+            applyTick(msg.p, Math.floor(new Date(msg.t).getTime() / 1000));
+          } else if (msg.T === 'q' && msg.S === cfg.symbol) {
+            // На премаркете используем середину спреда IEX, если обе стороны активны
+            if (msg.bp > 0 && msg.ap > 0 && (msg.ap - msg.bp) < 2.0) {
+              const mid = Number(((msg.bp + msg.ap) / 2).toFixed(2));
+              applyTick(mid, Math.floor(new Date(msg.t).getTime() / 1000));
             }
           }
         }
@@ -635,11 +661,17 @@
     }
 
     async function reloadFeed() {
-      const ok = await loadHistory();
-      if (ok) connectWebSocket();
+      clearInterval(pollTimer);
+      const ok = await loadHistory(false);
+      if (ok) {
+        connectWebSocket();
+        // Страховочная догрузка баров раз в 20 сек в тихие часы премаркета
+        pollTimer = setInterval(() => {
+          if (document.visibilityState === 'visible') loadHistory(true);
+        }, 20000);
+      }
     }
 
-    // Таймер до закрытия свечи + локальное время Таллина
     const countdownEl = document.getElementById('bar-countdown');
     const clockEl = document.getElementById('tallinn-clock');
 
@@ -658,10 +690,6 @@
 
       if (cfg.tfSec >= 86400) {
         countdownEl.textContent = '1D';
-      } else if (cfg.tfSec >= 3600) {
-        const m = Math.floor(rem / 60);
-        const s = rem % 60;
-        countdownEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
       } else {
         const m = Math.floor(rem / 60);
         const s = rem % 60;
@@ -671,7 +699,6 @@
     updateTimers();
     setInterval(updateTimers, 1000);
 
-    // UI и сохранение настроек
     const panel = document.getElementById('settings-panel');
     const btnTitle = document.getElementById('btn-title');
     const quickTfBtn = document.getElementById('quick-tf-btn');
@@ -681,7 +708,7 @@
     }
 
     function syncUI() {
-      btnTitle.textContent = `${cfg.symbol} • ${cfg.tfShort} ⚙`;
+      btnTitle.textContent = `${cfg.symbol} • ${cfg.tfShort} • ${cfg.extendedHours ? 'ETH' : 'RTH'} ⚙`;
       quickTfBtn.textContent = cfg.tfShort === '1m' ? '5m' : '1m';
 
       document.querySelectorAll('#symbol-pills .pill').forEach(el => {
@@ -689,6 +716,9 @@
       });
       document.querySelectorAll('#tf-pills .pill').forEach(el => {
         el.classList.toggle('active', el.dataset.tf === cfg.tf);
+      });
+      document.querySelectorAll('#session-pills .pill').forEach(el => {
+        el.classList.toggle('active', (el.dataset.eth === 'true') === cfg.extendedHours);
       });
 
       const styleBtn = document.getElementById('toggle-style-btn');
@@ -711,7 +741,6 @@
     panel.addEventListener('click', (e) => e.stopPropagation());
     document.addEventListener('click', () => panel.classList.remove('open'));
 
-    // Быстрое переключение 1m <-> 5m в один тап прямо с экрана
     quickTfBtn.addEventListener('click', () => {
       if (cfg.tfShort === '1m') {
         cfg.tf = '5Min'; cfg.tfSec = 300; cfg.tfShort = '5m';
@@ -745,6 +774,15 @@
       });
     });
 
+    document.querySelectorAll('#session-pills .pill').forEach(el => {
+      el.addEventListener('click', () => {
+        cfg.extendedHours = el.dataset.eth === 'true';
+        saveCfg();
+        syncUI();
+        reloadFeed();
+      });
+    });
+
     document.getElementById('toggle-style-btn').addEventListener('click', () => {
       cfg.chartType = cfg.chartType === 'bar' ? 'candle' : 'bar';
       saveCfg();
@@ -772,7 +810,6 @@
       reloadFeed();
     });
 
-    // Обновление при возврате из фонового режима Android
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && cfg.keyId && cfg.secretKey) {
         reloadFeed();
