@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<body style="background:#111;color:#fff;font-family:sans-serif;padding:24px">
+  <button onclick="dl(192)" style="padding:14px;font-size:16px;margin-bottom:12px;display:block">1. Скачать icon-192.png</button>
+  <button onclick="dl(512)" style="padding:14px;font-size:16px;display:block">2. Скачать icon-512.png</button>
+  <script>
+    function dl(s) {
+      const c = document.createElement('canvas');
+      c.width = c.height = s;
+      const g = c.getContext('2d'), k = s / 512;
+      g.fillStyle = '#000000';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#26a69a';
+      g.fillRect(191*k, 110*k, 6*k, 292*k);
+      g.fillRect(176*k, 160*k, 36*k, 192*k);
+      g.fillStyle = '#ef5350';
+      g.fillRect(315*k, 95*k, 6*k, 270*k);
+      g.fillRect(300*k, 140*k, 36*k, 180*k);
+      const a = document.createElement('a');
+      a.download = `icon-${s}.png`;
+      a.href = c.toDataURL('image/png');
+      a.click();
+    }
+  </script>
+</body>
+</html>
