@@ -6,61 +6,129 @@
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon-192.png" type="image/png" />
-  <title>SPX500</title>
+  <title>SPY / QQQ Chart</title>
+  <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
       width: 100%;
       height: 100%;
       background: #000000;
+      color: #d1d4dc;
       overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    .tradingview-widget-container,
-    .tradingview-widget-container__widget {
+    #chart {
       width: 100%;
       height: 100%;
     }
 
-    #settings-btn {
+    /* Компактная плашка в левом верхнем углу */
+    #top-bar {
       position: fixed;
       top: 8px;
       left: 8px;
       z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .hud-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       padding: 4px 8px;
       border-radius: 6px;
       border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(0, 0, 0, 0.6);
-      color: rgba(209, 212, 220, 0.85);
+      background: rgba(0, 0, 0, 0.68);
+      color: rgba(224, 227, 235, 0.92);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.3px;
       cursor: pointer;
       backdrop-filter: blur(4px);
     }
+    #status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #787b86;
+      display: inline-block;
+    }
+    #status-dot.live { background: #26a69a; box-shadow: 0 0 6px #26a69a; }
+    #status-dot.warn { background: #ff9800; }
+    #status-dot.err  { background: #ef5350; }
 
+    /* Таймер закрытия свечи + время Таллина в правом нижнем углу */
+    #time-hud {
+      position: fixed;
+      right: 64px;
+      bottom: 28px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.72);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+      user-select: none;
+    }
+    #bar-countdown {
+      color: #26a69a;
+      font-weight: 700;
+    }
+    #tallinn-clock {
+      color: rgba(209, 212, 220, 0.85);
+    }
+
+    /* Всплывающая подсказка при постановке уровня */
+    #toast {
+      position: fixed;
+      top: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: rgba(30, 34, 45, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      font-size: 11px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    #toast.show { opacity: 1; }
+
+    /* Панель настроек под высоту Split-Screen */
     #settings-panel {
       display: none;
       position: fixed;
       top: 38px;
       left: 8px;
       z-index: 30;
-      width: 270px;
-      max-height: calc(100vh - 50px);
+      width: 290px;
+      max-height: calc(100vh - 48px);
       overflow-y: auto;
       padding: 12px;
       border-radius: 10px;
       border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(15, 17, 21, 0.96);
+      background: rgba(14, 16, 20, 0.97);
       color: #d1d4dc;
       font-size: 12px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.85);
     }
     #settings-panel.open { display: block; }
     .group { margin-bottom: 10px; }
     .group:last-child { margin-bottom: 0; }
     .label {
-      display: block;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       margin-bottom: 5px;
       color: #868993;
       font-size: 11px;
@@ -71,7 +139,7 @@
       gap: 5px;
     }
     .pill {
-      padding: 5px 8px;
+      padding: 5px 9px;
       border-radius: 6px;
       border: 1px solid rgba(255, 255, 255, 0.12);
       background: #1e222d;
@@ -85,176 +153,635 @@
       color: #ffffff;
       font-weight: 600;
     }
-
-    #clock {
-      position: fixed;
-      right: 68px;
-      bottom: 30px;
-      z-index: 10;
-      padding: 2px 6px;
-      border-radius: 4px;
-      background: rgba(0, 0, 0, 0.65);
-      color: rgba(209, 212, 220, 0.92);
+    .input-field {
+      width: 100%;
+      padding: 6px 8px;
+      margin-bottom: 5px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: #131722;
+      color: #e0e3eb;
+      font-size: 11px;
+      outline: none;
+    }
+    .level-add-row {
+      display: flex;
+      gap: 5px;
+    }
+    .level-add-row input {
+      margin-bottom: 0;
+      flex: 1;
+    }
+    .levels-list {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .level-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 7px;
+      border-radius: 5px;
+      background: rgba(255, 213, 79, 0.14);
+      border: 1px solid rgba(255, 213, 79, 0.4);
+      color: #ffd54f;
       font-family: monospace;
-      font-size: 12px;
-      font-variant-numeric: tabular-nums;
-      letter-spacing: 0.4px;
-      pointer-events: none;
-      user-select: none;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .hint {
+      color: #6a6d78;
+      font-size: 10px;
+      line-height: 1.35;
+      margin-top: 4px;
     }
   </style>
 </head>
 <body>
-  <button id="settings-btn" type="button">SPX500 ⚙</button>
+  <div id="top-bar">
+    <button id="settings-btn" class="hud-btn" type="button">
+      <span id="status-dot"></span>
+      <span id="btn-title">SPY • 1m ⚙</span>
+    </button>
+    <button id="quick-tf-btn" class="hud-btn" type="button">5m</button>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="time-hud">
+    <span id="bar-countdown">--:--</span>
+    <span>|</span>
+    <span id="tallinn-clock">--:--:--</span>
+  </div>
 
   <div id="settings-panel">
     <div class="group">
-      <span class="label">Инструмент</span>
+      <span class="label">Инструмент (Alpaca IEX)</span>
       <div class="row" id="symbol-pills">
-        <button class="pill" data-symbol="CAPITALCOM:SPX500" data-short="SPX500">SPX500 (Capital)</button>
-        <button class="pill" data-symbol="OANDA:SPX500USD" data-short="SPX500">SPX500 (OANDA)</button>
-        <button class="pill" data-symbol="AMEX:SPY" data-short="SPY">SPY</button>
-        <button class="pill" data-symbol="NASDAQ:QQQ" data-short="QQQ">QQQ</button>
+        <button class="pill" data-symbol="SPY">SPY</button>
+        <button class="pill" data-symbol="QQQ">QQQ</button>
       </div>
     </div>
 
     <div class="group">
       <span class="label">Таймфрейм</span>
       <div class="row" id="tf-pills">
-        <button class="pill" data-tf="1">1m</button>
-        <button class="pill" data-tf="5">5m</button>
-        <button class="pill" data-tf="15">15m</button>
-        <button class="pill" data-tf="60">1h</button>
-        <button class="pill" data-tf="D">1D</button>
+        <button class="pill" data-tf="1Min" data-sec="60" data-short="1m">1m</button>
+        <button class="pill" data-tf="5Min" data-sec="300" data-short="5m">5m</button>
+        <button class="pill" data-tf="15Min" data-sec="900" data-short="15m">15m</button>
+        <button class="pill" data-tf="1Hour" data-sec="3600" data-short="1h">1h</button>
+        <button class="pill" data-tf="1Day" data-sec="86400" data-short="1D">1D</button>
       </div>
     </div>
 
     <div class="group">
-      <span class="label">Тип графика</span>
-      <div class="row" id="style-pills">
-        <button class="pill" data-style="0">Бары (OHLC)</button>
-        <button class="pill" data-style="1">Свечи</button>
-        <button class="pill" data-style="9">Пустые свечи</button>
+      <span class="label">Отображение</span>
+      <div class="row">
+        <button class="pill" id="toggle-style-btn" type="button">Бары (Зел/Бел)</button>
+        <button class="pill" id="toggle-magnet-btn" type="button">Магнит: ВКЛ</button>
       </div>
+    </div>
+
+    <div class="group">
+      <span class="label">
+        <span>Уровни (<span id="levels-sym-label">SPY</span>)</span>
+        <span style="color:#6a6d78">Долгий тап по графику</span>
+      </span>
+      <div class="level-add-row">
+        <input type="number" step="0.01" id="level-price-input" class="input-field" placeholder="Цена уровня (напр. 605.50)" />
+        <button class="pill active" id="add-level-btn" type="button">+</button>
+      </div>
+      <div class="levels-list" id="levels-list"></div>
+      <div class="hint">Нажмите на плашку уровня выше, чтобы удалить его.</div>
+    </div>
+
+    <div class="group">
+      <span class="label">Alpaca API Keys (хранятся локально)</span>
+      <input type="text" id="api-key-input" class="input-field" placeholder="APCA-API-KEY-ID (PK...)" autocomplete="off" />
+      <input type="password" id="api-secret-input" class="input-field" placeholder="APCA-API-SECRET-KEY" autocomplete="off" />
+      <button class="pill active" id="save-keys-btn" type="button" style="width:100%;text-align:center;">Сохранить и подключить</button>
+      <div class="hint" id="conn-msg">Введите ключи Alpaca Basic ($0/мес).</div>
     </div>
   </div>
 
-  <div id="clock"></div>
-  <div class="tradingview-widget-container" id="tv-container"></div>
+  <div id="chart"></div>
 
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js');
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
-    const STORAGE_KEY = 'spx500_chart_cfg_v2';
+    const CFG_KEY = 'lwc_alpaca_cfg_v1';
+    const LEVELS_KEY = 'lwc_alpaca_levels_v1';
+
     const defaultCfg = {
-      symbol: 'CAPITALCOM:SPX500',
-      shortName: 'SPX500',
-      interval: '1',
-      style: '0'
+      symbol: 'SPY',
+      tf: '1Min',
+      tfSec: 60,
+      tfShort: '1m',
+      chartType: 'bar', // 'bar' | 'candle'
+      magnet: true,
+      keyId: '',
+      secretKey: ''
     };
 
-    let cfg = { ...defaultCfg, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') };
+    let cfg = { ...defaultCfg, ...JSON.parse(localStorage.getItem(CFG_KEY) || '{}') };
+    let levelsMap = JSON.parse(localStorage.getItem(LEVELS_KEY) || '{"SPY":[],"QQQ":[]}');
+    if (!levelsMap.SPY) levelsMap.SPY = [];
+    if (!levelsMap.QQQ) levelsMap.QQQ = [];
 
-    const btn = document.getElementById('settings-btn');
-    const panel = document.getElementById('settings-panel');
-    const container = document.getElementById('tv-container');
+    let barsData = [];
+    let priceLineObjects = [];
+    let ws = null;
+    let reconnectTimer = null;
 
-    function saveAndRender() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
-      btn.textContent = `${cfg.shortName} ⚙`;
-      syncUI();
-      renderChart();
+    // Форматирование времени под Таллин (Europe/Tallinn)
+    const tallinnTickFmt = new Intl.DateTimeFormat('et-EE', {
+      timeZone: 'Europe/Tallinn',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+    const tallinnDateFmt = new Intl.DateTimeFormat('et-EE', {
+      timeZone: 'Europe/Tallinn',
+      day: '2-digit',
+      month: '2-digit'
+    });
+    const tallinnFullFmt = new Intl.DateTimeFormat('et-EE', {
+      timeZone: 'Europe/Tallinn',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+
+    // Инициализация Lightweight Charts
+    const chartEl = document.getElementById('chart');
+    const chart = LightweightCharts.createChart(chartEl, {
+      layout: {
+        background: { type: 'solid', color: '#000000' },
+        textColor: '#9ca3af',
+        fontSize: 11
+      },
+      grid: {
+        vertLines: { color: 'rgba(42, 46, 57, 0.22)' },
+        horzLines: { color: 'rgba(42, 46, 57, 0.22)' }
+      },
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal,
+        vertLine: { color: 'rgba(255, 255, 255, 0.25)', width: 1, style: 2 },
+        horzLine: { color: 'rgba(255, 255, 255, 0.25)', width: 1, style: 2 }
+      },
+      rightPriceScale: {
+        borderColor: 'rgba(255, 255, 255, 0.12)',
+        scaleMargins: { top: 0.08, bottom: 0.08 }
+      },
+      timeScale: {
+        borderColor: 'rgba(255, 255, 255, 0.12)',
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 6,
+        barSpacing: 7,
+        tickMarkFormatter: (time, tickMarkType) => {
+          const d = new Date(time * 1000);
+          if (tickMarkType <= 2) return tallinnDateFmt.format(d);
+          return tallinnTickFmt.format(d);
+        }
+      },
+      localization: {
+        timeFormatter: (time) => tallinnFullFmt.format(new Date(time * 1000))
+      },
+      handleScroll: { vertTouchDrag: false },
+      handleScale: { axisPressedMouseMove: { time: true, price: true }, pinch: true }
+    });
+
+    let series = null;
+    function createMainSeries() {
+      if (series) {
+        chart.removeSeries(series);
+        priceLineObjects = [];
+      }
+      if (cfg.chartType === 'candle') {
+        series = chart.addCandlestickSeries({
+          upColor: '#26a69a',
+          downColor: '#e0e3eb',
+          borderUpColor: '#26a69a',
+          borderDownColor: '#e0e3eb',
+          wickUpColor: '#26a69a',
+          wickDownColor: '#e0e3eb'
+        });
+      } else {
+        series = chart.addBarSeries({
+          upColor: '#26a69a',
+          downColor: '#e0e3eb',
+          thinBars: false,
+          openVisible: true
+        });
+      }
+      if (barsData.length) {
+        series.setData(barsData);
+      }
+      renderLevels();
     }
 
-    function syncUI() {
-      document.querySelectorAll('#symbol-pills .pill').forEach(el => {
-        el.classList.toggle('active', el.dataset.symbol === cfg.symbol);
+    // Ресайз под Split-Screen Samsung
+    const resizeObserver = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        chart.applyOptions({
+          width: entry.contentRect.width,
+          height: entry.contentRect.height
+        });
+      }
+    });
+    resizeObserver.observe(chartEl);
+
+    // Управление уровнями
+    function saveLevels() {
+      localStorage.setItem(LEVELS_KEY, JSON.stringify(levelsMap));
+    }
+
+    function renderLevels() {
+      if (!series) return;
+      priceLineObjects.forEach(line => series.removePriceLine(line));
+      priceLineObjects = [];
+
+      const symLevels = levelsMap[cfg.symbol] || [];
+      symLevels.sort((a, b) => b - a);
+
+      symLevels.forEach(price => {
+        const line = series.createPriceLine({
+          price: Number(price),
+          color: '#ffd54f',
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Solid,
+          axisLabelVisible: true,
+          title: ''
+        });
+        priceLineObjects.push(line);
       });
-      document.querySelectorAll('#tf-pills .pill').forEach(el => {
-        el.classList.toggle('active', el.dataset.tf === cfg.interval);
-      });
-      document.querySelectorAll('#style-pills .pill').forEach(el => {
-        el.classList.toggle('active', el.dataset.style === cfg.style);
+
+      const listEl = document.getElementById('levels-list');
+      document.getElementById('levels-sym-label').textContent = cfg.symbol;
+      listEl.innerHTML = '';
+      symLevels.forEach(price => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'level-chip';
+        chip.textContent = `${Number(price).toFixed(2)} ✕`;
+        chip.addEventListener('click', () => {
+          levelsMap[cfg.symbol] = levelsMap[cfg.symbol].filter(p => p !== price);
+          saveLevels();
+          renderLevels();
+        });
+        listEl.appendChild(chip);
       });
     }
 
-    function renderChart() {
-      container.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
-      const script = document.createElement('script');
-      script.type = 'text/javascript';
-      script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
-      script.async = true;
-      script.textContent = JSON.stringify({
-        autosize: true,
-        symbol: cfg.symbol,
-        interval: cfg.interval,
-        timezone: 'Europe/Tallinn',
-        theme: 'dark',
-        style: cfg.style,
-        locale: 'en',
-        backgroundColor: 'rgba(0, 0, 0, 1)',
-        gridColor: 'rgba(42, 46, 57, 0.25)',
-        hide_top_toolbar: true,
-        hide_side_toolbar: true,
-        hide_legend: true,
-        hide_volume: true,
-        withdateranges: false,
-        allow_symbol_change: false,
-        save_image: false,
-        calendar: false,
-        support_host: 'https://www.tradingview.com'
-      });
-      container.appendChild(script);
+    function addLevel(rawPrice) {
+      const price = Number(Number(rawPrice).toFixed(2));
+      if (!price || isNaN(price)) return;
+      const arr = levelsMap[cfg.symbol];
+      if (!arr.includes(price)) {
+        arr.push(price);
+        saveLevels();
+        renderLevels();
+        showToast(`Уровень ${cfg.symbol}: ${price.toFixed(2)}`);
+      }
     }
 
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      panel.classList.toggle('open');
+    // Магнит к ближайшему экстремуму (High / Low)
+    function snapToMagnet(rawPrice, time) {
+      if (!cfg.magnet || !barsData.length) return rawPrice;
+      let targetBar = null;
+      if (time) {
+        targetBar = barsData.find(b => b.time === time);
+      }
+      if (!targetBar) {
+        targetBar = barsData[barsData.length - 1];
+      }
+      const distHigh = Math.abs(targetBar.high - rawPrice);
+      const distLow = Math.abs(targetBar.low - rawPrice);
+      return distHigh < distLow ? targetBar.high : targetBar.low;
+    }
+
+    // Долгое нажатие (Long Press) по графику для постановки уровня
+    let pressTimer = null;
+    let startPos = null;
+    let lastCrosshair = { price: null, time: null };
+
+    chart.subscribeCrosshairMove(param => {
+      if (param.point && series) {
+        lastCrosshair.price = series.coordinateToPrice(param.point.y);
+        lastCrosshair.time = param.time || null;
+      }
     });
 
-    panel.addEventListener('click', (e) => e.stopPropagation());
-    document.addEventListener('click', () => panel.classList.remove('open'));
+    chartEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) {
+        clearTimeout(pressTimer);
+        return;
+      }
+      const touch = e.touches[0];
+      startPos = { x: touch.clientX, y: touch.clientY };
+      pressTimer = setTimeout(() => {
+        if (!series) return;
+        const rect = chartEl.getBoundingClientRect();
+        const y = touch.clientY - rect.top;
+        const rawPrice = series.coordinateToPrice(y);
+        if (rawPrice !== null) {
+          const finalPrice = snapToMagnet(rawPrice, lastCrosshair.time);
+          addLevel(finalPrice);
+          if (navigator.vibrate) navigator.vibrate(25);
+        }
+      }, 450);
+    }, { passive: true });
 
-    document.querySelectorAll('#symbol-pills .pill').forEach(el => {
-      el.addEventListener('click', () => {
-        cfg.symbol = el.dataset.symbol;
-        cfg.shortName = el.dataset.short;
-        panel.classList.remove('open');
-        saveAndRender();
-      });
-    });
+    chartEl.addEventListener('touchmove', (e) => {
+      if (!startPos || e.touches.length !== 1) return;
+      const dx = Math.abs(e.touches[0].clientX - startPos.x);
+      const dy = Math.abs(e.touches[0].clientY - startPos.y);
+      if (dx > 8 || dy > 8) {
+        clearTimeout(pressTimer);
+      }
+    }, { passive: true });
 
-    document.querySelectorAll('#tf-pills .pill').forEach(el => {
-      el.addEventListener('click', () => {
-        cfg.interval = el.dataset.tf;
-        panel.classList.remove('open');
-        saveAndRender();
-      });
-    });
+    chartEl.addEventListener('touchend', () => clearTimeout(pressTimer), { passive: true });
 
-    document.querySelectorAll('#style-pills .pill').forEach(el => {
-      el.addEventListener('click', () => {
-        cfg.style = el.dataset.style;
-        saveAndRender();
-      });
-    });
+    function showToast(text) {
+      const t = document.getElementById('toast');
+      t.textContent = text;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 1800);
+    }
 
-    const clockEl = document.getElementById('clock');
-    function updateClock() {
-      clockEl.textContent = new Date().toLocaleTimeString('et-EE', {
+    // Статус подключения
+    function setStatus(state, msg) {
+      const dot = document.getElementById('status-dot');
+      dot.className = state;
+      if (msg) document.getElementById('conn-msg').textContent = msg;
+    }
+
+    // Загрузка истории баров из Alpaca REST API v2 (IEX)
+    async function loadHistory() {
+      if (!cfg.keyId || !cfg.secretKey) {
+        setStatus('warn', 'Откройте меню ⚙ и введите ключи Alpaca.');
+        return false;
+      }
+
+      setStatus('warn', `Загрузка ${cfg.symbol} (${cfg.tfShort})...`);
+      const url = `https://data.alpaca.markets/v2/stocks/${cfg.symbol}/bars?timeframe=${cfg.tf}&feed=iex&limit=400&sort=desc`;
+
+      try {
+        const res = await fetch(url, {
+          headers: {
+            'APCA-API-KEY-ID': cfg.keyId.trim(),
+            'APCA-API-SECRET-KEY': cfg.secretKey.trim()
+          }
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          setStatus('err', `Ошибка Alpaca (${res.status}): проверьте ключи.`);
+          console.error(errText);
+          return false;
+        }
+
+        const data = await res.json();
+        const rawBars = (data.bars || []).reverse();
+
+        barsData = rawBars.map(b => ({
+          time: Math.floor(new Date(b.t).getTime() / 1000),
+          open: b.o,
+          high: b.h,
+          low: b.l,
+          close: b.c
+        }));
+
+        series.setData(barsData);
+        chart.timeScale().scrollToRealTime();
+        setStatus('live', `Подключено: ${cfg.symbol} (${barsData.length} баров)`);
+        return true;
+      } catch (e) {
+        setStatus('err', 'Ошибка сети при загрузке баров.');
+        return false;
+      }
+    }
+
+    // Живой поток котировок через Alpaca WebSocket (IEX)
+    function connectWebSocket() {
+      if (ws) {
+        try { ws.close(); } catch (_) {}
+        ws = null;
+      }
+      clearTimeout(reconnectTimer);
+
+      if (!cfg.keyId || !cfg.secretKey) return;
+
+      ws = new WebSocket('wss://stream.data.alpaca.markets/v2/iex');
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          action: 'auth',
+          key: cfg.keyId.trim(),
+          secret: cfg.secretKey.trim()
+        }));
+      };
+
+      ws.onmessage = (event) => {
+        let msgs;
+        try { msgs = JSON.parse(event.data); } catch { return; }
+
+        for (const msg of msgs) {
+          if (msg.T === 'success' && msg.msg === 'authenticated') {
+            ws.send(JSON.stringify({
+              action: 'subscribe',
+              trades: [cfg.symbol],
+              bars: [cfg.symbol]
+            }));
+            setStatus('live', `Live поток IEX: ${cfg.symbol}`);
+          } else if (msg.T === 'error') {
+            setStatus('err', `WS ошибка: ${msg.msg}`);
+          } else if (msg.T === 't' && msg.S === cfg.symbol) {
+            const price = msg.p;
+            const tsSec = Math.floor(new Date(msg.t).getTime() / 1000);
+            const bucket = Math.floor(tsSec / cfg.tfSec) * cfg.tfSec;
+
+            let last = barsData[barsData.length - 1];
+            if (last && last.time === bucket) {
+              last.high = Math.max(last.high, price);
+              last.low = Math.min(last.low, price);
+              last.close = price;
+              series.update(last);
+            } else if (!last || bucket > last.time) {
+              const newBar = { time: bucket, open: price, high: price, low: price, close: price };
+              barsData.push(newBar);
+              series.update(newBar);
+            }
+          }
+        }
+      };
+
+      ws.onclose = () => {
+        setStatus('warn', 'Переподключение потока...');
+        reconnectTimer = setTimeout(connectWebSocket, 3000);
+      };
+
+      ws.onerror = () => {
+        setStatus('err', 'Сбой WebSocket соединения');
+      };
+    }
+
+    async function reloadFeed() {
+      const ok = await loadHistory();
+      if (ok) connectWebSocket();
+    }
+
+    // Таймер до закрытия свечи + локальное время Таллина
+    const countdownEl = document.getElementById('bar-countdown');
+    const clockEl = document.getElementById('tallinn-clock');
+
+    function updateTimers() {
+      const now = new Date();
+      clockEl.textContent = now.toLocaleTimeString('et-EE', {
         timeZone: 'Europe/Tallinn',
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
         hour12: false
       });
-    }
-    updateClock();
-    setInterval(updateClock, 1000);
 
-    saveAndRender();
+      const nowSec = Math.floor(now.getTime() / 1000);
+      const rem = cfg.tfSec - (nowSec % cfg.tfSec);
+
+      if (cfg.tfSec >= 86400) {
+        countdownEl.textContent = '1D';
+      } else if (cfg.tfSec >= 3600) {
+        const m = Math.floor(rem / 60);
+        const s = rem % 60;
+        countdownEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      } else {
+        const m = Math.floor(rem / 60);
+        const s = rem % 60;
+        countdownEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+    }
+    updateTimers();
+    setInterval(updateTimers, 1000);
+
+    // UI и сохранение настроек
+    const panel = document.getElementById('settings-panel');
+    const btnTitle = document.getElementById('btn-title');
+    const quickTfBtn = document.getElementById('quick-tf-btn');
+
+    function saveCfg() {
+      localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+    }
+
+    function syncUI() {
+      btnTitle.textContent = `${cfg.symbol} • ${cfg.tfShort} ⚙`;
+      quickTfBtn.textContent = cfg.tfShort === '1m' ? '5m' : '1m';
+
+      document.querySelectorAll('#symbol-pills .pill').forEach(el => {
+        el.classList.toggle('active', el.dataset.symbol === cfg.symbol);
+      });
+      document.querySelectorAll('#tf-pills .pill').forEach(el => {
+        el.classList.toggle('active', el.dataset.tf === cfg.tf);
+      });
+
+      const styleBtn = document.getElementById('toggle-style-btn');
+      styleBtn.textContent = cfg.chartType === 'bar' ? 'Бары (Зел/Бел)' : 'Свечи (Зел/Бел)';
+      styleBtn.classList.toggle('active', cfg.chartType === 'bar');
+
+      const magBtn = document.getElementById('toggle-magnet-btn');
+      magBtn.textContent = cfg.magnet ? 'Магнит: ВКЛ' : 'Магнит: ВЫКЛ';
+      magBtn.classList.toggle('active', cfg.magnet);
+
+      document.getElementById('api-key-input').value = cfg.keyId;
+      document.getElementById('api-secret-input').value = cfg.secretKey;
+      renderLevels();
+    }
+
+    document.getElementById('settings-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      panel.classList.toggle('open');
+    });
+    panel.addEventListener('click', (e) => e.stopPropagation());
+    document.addEventListener('click', () => panel.classList.remove('open'));
+
+    // Быстрое переключение 1m <-> 5m в один тап прямо с экрана
+    quickTfBtn.addEventListener('click', () => {
+      if (cfg.tfShort === '1m') {
+        cfg.tf = '5Min'; cfg.tfSec = 300; cfg.tfShort = '5m';
+      } else {
+        cfg.tf = '1Min'; cfg.tfSec = 60; cfg.tfShort = '1m';
+      }
+      saveCfg();
+      syncUI();
+      reloadFeed();
+    });
+
+    document.querySelectorAll('#symbol-pills .pill').forEach(el => {
+      el.addEventListener('click', () => {
+        cfg.symbol = el.dataset.symbol;
+        saveCfg();
+        syncUI();
+        panel.classList.remove('open');
+        reloadFeed();
+      });
+    });
+
+    document.querySelectorAll('#tf-pills .pill').forEach(el => {
+      el.addEventListener('click', () => {
+        cfg.tf = el.dataset.tf;
+        cfg.tfSec = Number(el.dataset.sec);
+        cfg.tfShort = el.dataset.short;
+        saveCfg();
+        syncUI();
+        panel.classList.remove('open');
+        reloadFeed();
+      });
+    });
+
+    document.getElementById('toggle-style-btn').addEventListener('click', () => {
+      cfg.chartType = cfg.chartType === 'bar' ? 'candle' : 'bar';
+      saveCfg();
+      syncUI();
+      createMainSeries();
+    });
+
+    document.getElementById('toggle-magnet-btn').addEventListener('click', () => {
+      cfg.magnet = !cfg.magnet;
+      saveCfg();
+      syncUI();
+    });
+
+    document.getElementById('add-level-btn').addEventListener('click', () => {
+      const inp = document.getElementById('level-price-input');
+      addLevel(inp.value);
+      inp.value = '';
+    });
+
+    document.getElementById('save-keys-btn').addEventListener('click', () => {
+      cfg.keyId = document.getElementById('api-key-input').value.trim();
+      cfg.secretKey = document.getElementById('api-secret-input').value.trim();
+      saveCfg();
+      panel.classList.remove('open');
+      reloadFeed();
+    });
+
+    // Обновление при возврате из фонового режима Android
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && cfg.keyId && cfg.secretKey) {
+        reloadFeed();
+      }
+    });
+
+    createMainSeries();
+    syncUI();
+    reloadFeed();
   </script>
 </body>
 </html>
